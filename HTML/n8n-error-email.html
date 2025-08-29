@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="x-ua-compatible" content="ie=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Alerta de Erro no n8n</title>
+    <!--
+      Instruções
+      - Cole este HTML no campo "Message" do node Gmail (marque a opção de enviar como HTML).
+      - As expressões {{ ... }} puxam dados diretamente do node "Error Trigger".
+      - Se o nome do node for diferente, ajuste $('Error Trigger') para o nome correto.
+    -->
+  </head>
+  <body style="margin:0; padding:0; background-color:#f4f6f8;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:#f4f6f8;">
+      <tr>
+        <td align="center" style="padding:24px;">
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="max-width:600px; width:100%; background:#ffffff; border-radius:12px; border:1px solid #e5e7eb; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', Ubuntu, Cantarell, 'DejaVu Sans', 'Liberation Sans', sans-serif; color:#111827;">
+            <!-- Cabeçalho -->
+            <tr>
+              <td style="padding:20px 24px; background:#fef2f2; border-bottom:1px solid #fee2e2; border-radius:12px 12px 0 0;">
+                <div style="font-size:20px; font-weight:700; color:#b91c1c; line-height:1.25;">🐞 Alerta de Erro no n8n</div>
+                <div style="margin-top:6px; font-size:14px; color:#6b7280;">Um fluxo de trabalho falhou durante a execução.</div>
+              </td>
+            </tr>
+
+            <!-- Resumo -->
+            <tr>
+              <td style="padding:20px 24px 8px 24px;">
+                <div style="font-size:14px; text-transform:uppercase; letter-spacing:0.4px; color:#6b7280;">Resumo</div>
+                <div style="margin-top:10px;">
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                    <tr>
+                      <td style="padding:10px 0; width:170px; color:#6b7280; font-size:14px;">Fluxo de trabalho</td>
+                      <td style="padding:10px 0; font-weight:600; font-size:16px; color:#111827;">
+                        {{ ($('Error Trigger').item.json.workflow?.name ?? 'Desconhecido').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:10px 0; color:#6b7280; font-size:14px;">Nó com erro</td>
+                      <td style="padding:10px 0; font-weight:600; font-size:15px; color:#111827;">
+                        {{ ($('Error Trigger').item.json.execution?.error?.node?.name ?? 'Nó não identificado').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:10px 0; color:#6b7280; font-size:14px; vertical-align:top;">Mensagem do erro</td>
+                      <td style="padding:10px 0;">
+                        <div style="background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace; font-size:13px; color:#111827; line-height:1.5; white-space:pre-wrap; word-break:break-word;">
+                          {{ (($('Error Trigger').item.json.execution?.error?.message ?? 'Sem mensagem fornecida').toString()).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}
+                        </div>
+                      </td>
+                    </tr>
+                  </table>
+                </div>
+              </td>
+            </tr>
+
+            <!-- Link da execução -->
+            <tr>
+              <td style="padding:8px 24px 24px 24px;">
+                <div style="font-size:14px; text-transform:uppercase; letter-spacing:0.4px; color:#6b7280;">Execução</div>
+                <div style="margin-top:10px;">
+                  <a href="{{ $('Error Trigger').item.json.execution?.url ?? '#' }}" style="display:inline-block; background-color:#ef4444; color:#ffffff; text-decoration:none; padding:12px 18px; border-radius:8px; font-weight:700; font-size:14px;">Ver execução</a>
+                  <div style="margin-top:10px; font-size:13px; color:#374151;">
+                    URL: 
+                    <a href="{{ $('Error Trigger').item.json.execution?.url ?? '#' }}" style="color:#2563eb; text-decoration:underline; word-break:break-all;">
+                      {{ ($('Error Trigger').item.json.execution?.url ?? '#').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }}
+                    </a>
+                  </div>
+                </div>
+              </td>
+            </tr>
+
+            <!-- Rodapé -->
+            <tr>
+              <td style="padding:16px 24px 22px 24px; border-top:1px solid #f3f4f6; border-radius:0 0 12px 12px;">
+                <div style="font-size:12px; color:#6b7280;">
+                  Este alerta foi gerado automaticamente pelo n8n. Responda a este e-mail apenas se necessário.
+                </div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  
+</html>
+
