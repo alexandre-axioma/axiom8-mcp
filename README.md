@@ -46,6 +46,24 @@ This project builds upon the excellent work of [Romuald Czlonkowski](https://git
    docker build -t axiom8-mcp:latest .
    ```
 
+   Side-by-side comparison (build two images):
+   ```bash
+   # Build FULL image (from the branch with management tools)
+   docker build -t axiom8-mcp:full -f Dockerfile .
+
+   # Build LOCAL-ONLY image (this branch, no n8n_* tools)
+   docker build -t axiom8-mcp:local-only -f Dockerfile.local-only .
+   ```
+
+   Run both via compose:
+   ```bash
+   export AXIOM8_OLD_IMAGE=axiom8-mcp:full
+   export OLD_AUTH_TOKEN=old-secret
+   export NEW_AUTH_TOKEN=new-secret
+   # Optional: provide OPENAI_API_KEY / COHERE_API_KEY
+   docker compose -f docker-compose.dual.yml up -d
+   ```
+
 3. **Add to Claude Desktop**:
    ```json
    {

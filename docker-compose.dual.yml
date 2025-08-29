@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  # Old Axiom8 MCP (existing image you already run)
+  axiom8-mcp-old:
+    image: ${AXIOM8_OLD_IMAGE:?Set AXIOM8_OLD_IMAGE to your old image tag}
+    container_name: axiom8-mcp-old
+    restart: unless-stopped
+    environment:
+      MCP_MODE: ${MCP_MODE_OLD:-http}
+      USE_FIXED_HTTP: ${USE_FIXED_HTTP_OLD:-true}
+      AUTH_TOKEN: ${OLD_AUTH_TOKEN:?OLD_AUTH_TOKEN is required}
+      PORT: ${OLD_PORT:-3000}
+      # Optional semantic/hybrid flags (kept off unless you configured the old image for it)
+      ENABLE_SEMANTIC_SEARCH: ${ENABLE_SEMANTIC_SEARCH_OLD:-true}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      COHERE_API_KEY: ${COHERE_API_KEY}
+      RRF_K: ${RRF_K_OLD:-60}
+    ports:
+      - "${OLD_PORT:-3000}:${OLD_PORT:-3000}"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:${OLD_PORT:-3000}/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # New Axiom8 MCP (this repo/build)
+  axiom8-mcp-new:
+    image: ${AXIOM8_NEW_IMAGE:-axiom8-mcp:local-only}
+    container_name: axiom8-mcp-new
+    restart: unless-stopped
+    environment:
+      MCP_MODE: ${MCP_MODE_NEW:-http}
+      USE_FIXED_HTTP: ${USE_FIXED_HTTP_NEW:-true}
+      AUTH_TOKEN: ${NEW_AUTH_TOKEN:?NEW_AUTH_TOKEN is required}
+      PORT: ${NEW_PORT:-3001}
+      # Hybrid search enabled (uses DB with embeddings baked into image or bind-mounted)
+      ENABLE_SEMANTIC_SEARCH: ${ENABLE_SEMANTIC_SEARCH_NEW:-true}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      COHERE_API_KEY: ${COHERE_API_KEY}
+      RRF_K: ${RRF_K_NEW:-60}
+    ports:
+      - "${NEW_PORT:-3001}:${NEW_PORT:-3001}"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:${NEW_PORT:-3001}/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Optional: lightweight side-by-side comparator (curl-based). Disabled by default.
+  # Enable by setting ENABLE_COMPARATOR=true and providing OLD/NEW endpoint envs.
+  comparator:
+    image: curlimages/curl:8.10.1
+    container_name: axiom8-mcp-comparator
+    profiles: [ "comparator" ]
+    environment:
+      OLD_URL: ${OLD_URL:-http://axiom8-mcp-old:${OLD_PORT:-3000}/mcp}
+      NEW_URL: ${NEW_URL:-http://axiom8-mcp-new:${NEW_PORT:-3001}/mcp}
+      OLD_AUTH: ${OLD_AUTH_TOKEN}
+      NEW_AUTH: ${NEW_AUTH_TOKEN}
+    entrypoint: ["/bin/sh","-lc"]
+    # Example comparison for a single query via JSON-RPC (tools/call → search_nodes)
+    command: >-
+      'echo "Comparing search_nodes(\"http call\")\n" &&
+       curl -sS -H "Authorization: Bearer ${OLD_AUTH}" -H "Content-Type: application/json" -d ''
+       '{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"search_nodes","arguments":{"query":"http call"}}}'
+       '' ${OLD_URL} | sed -n "1,60p" && echo "\n---\n" &&
+       curl -sS -H "Authorization: Bearer ${NEW_AUTH}" -H "Content-Type: application/json" -d ''
+       '{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"search_nodes","arguments":{"query":"http call"}}}'
+       '' ${NEW_URL} | sed -n "1,60p"'

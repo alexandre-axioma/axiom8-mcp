@@ -1,5 +1,7 @@
 # axiom8-mcp Tools Documentation
 
+Note: In the "local-only" build, n8n management/execution tools (`n8n_*`) are not available. That build exposes only the documentation, search, template, and validation tools described below. If you need workflow CRUD/execution via n8n API, use the full image and configure `N8N_API_URL` and `N8N_API_KEY`.
+
 Comprehensive reference for all axiom8-mcp tools, organized by functionality and use cases.
 
 ## 📋 Quick Reference

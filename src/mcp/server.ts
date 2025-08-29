@@ -8,7 +8,6 @@ import {
 import { existsSync } from 'fs';
 import path from 'path';
 import { n8nDocumentationToolsFinal } from './tools';
-import { n8nManagementTools } from './tools-n8n-manager';
 import { logger } from '../utils/logger';
 import { NodeRepository } from '../database/node-repository';
 import { DatabaseAdapter, createDatabaseAdapter } from '../database/database-adapter';
@@ -21,11 +20,9 @@ import { PropertyDependencies } from '../services/property-dependencies';
 import { SimpleCache } from '../utils/simple-cache';
 import { TemplateService } from '../templates/template-service';
 import { WorkflowValidator } from '../services/workflow-validator';
-import { isN8nApiConfigured } from '../config/n8n-api';
-import * as n8nHandlers from './handlers-n8n-manager';
-import { handleUpdatePartialWorkflow } from './handlers-workflow-diff';
 import { getToolDocumentation, getToolsOverview } from './tools-documentation';
 import { PROJECT_VERSION } from '../utils/version';
+import { negotiateProtocolVersion, logProtocolNegotiation } from '../utils/protocol-version';
 import { HybridSearchEngine } from '../search/hybrid-search-engine';
 import { EmbeddingService } from '../search/embedding-service';
 import { VectorRepository } from '../search/vector-repository';
@@ -60,6 +57,7 @@ export class N8NDocumentationMCPServer {
   private migrationUtils: DatabaseMigrationUtils | null = null;
   private initialized: Promise<void>;
   private cache = new SimpleCache();
+  private clientInfo: any = null;
 
   constructor() {
     // Try multiple database paths
@@ -87,13 +85,9 @@ export class N8NDocumentationMCPServer {
     
     logger.info('Initializing n8n Documentation MCP server');
     
-    // Log n8n API configuration status at startup
-    const apiConfigured = isN8nApiConfigured();
-    const totalTools = apiConfigured ? 
-      n8nDocumentationToolsFinal.length + n8nManagementTools.length : 
-      n8nDocumentationToolsFinal.length;
-    
-    logger.info(`MCP server initialized with ${totalTools} tools (n8n API: ${apiConfigured ? 'configured' : 'not configured'})`);
+    // Local-only toolset (documentation/search/validation)
+    const totalTools = n8nDocumentationToolsFinal.length;
+    logger.info(`MCP server initialized with ${totalTools} tools (local-only)`);
     
     this.server = new Server(
       {
@@ -129,8 +123,10 @@ export class N8NDocumentationMCPServer {
 
   private async initializeHybridSearch(): Promise<void> {
     try {
-      // Check if semantic search is enabled
-      const enableSemanticSearch = process.env.ENABLE_SEMANTIC_SEARCH !== 'false';
+      // Check if semantic search is enabled (support HYBRID_SEARCH alias)
+      const hybridFlag = (process.env.HYBRID_SEARCH || '').toLowerCase();
+      const enableSemanticSearch = process.env.ENABLE_SEMANTIC_SEARCH !== 'false' &&
+        hybridFlag !== 'off' && hybridFlag !== 'false' && hybridFlag !== '0';
       
       if (!enableSemanticSearch) {
         logger.info('Semantic search disabled, using FTS5 only');
@@ -158,7 +154,7 @@ export class N8NDocumentationMCPServer {
       const embeddingService = new EmbeddingService();
       const vectorRepository = new VectorRepository(this.db!);
       const rrfFusion = new RRFFusion({ k: parseInt(process.env.RRF_K || '60') });
-      const cohereReranker = new CohereReranker();
+      const cohereReranker = new CohereReranker(process.env.RERANK_MODEL || undefined);
 
       // Initialize hybrid search engine
       this.hybridSearchEngine = new HybridSearchEngine(this.db!, {
@@ -170,7 +166,7 @@ export class N8NDocumentationMCPServer {
         defaultOptions: {
           limit: 20,
           rrfK: parseInt(process.env.RRF_K || '60'),
-          enableReranking: process.env.ENABLE_COHERE_RERANKING !== 'false',
+          enableReranking: (process.env.ENABLE_RERANK || process.env.ENABLE_COHERE_RERANKING || '').toLowerCase() !== 'false',
           searchMethods: ['fts5', 'vector']
         }
       });
@@ -206,9 +202,31 @@ export class N8NDocumentationMCPServer {
 
   private setupHandlers(): void {
     // Handle initialization
-    this.server.setRequestHandler(InitializeRequestSchema, async () => {
+    this.server.setRequestHandler(InitializeRequestSchema, async (request) => {
+      const clientVersion = request.params.protocolVersion;
+      const clientCapabilities = request.params.capabilities;
+      const clientInfo = request.params.clientInfo;
+
+      // Store for possible downstream adjustments
+      this.clientInfo = clientInfo;
+
+      const negotiationResult = negotiateProtocolVersion(
+        clientVersion,
+        clientInfo,
+        undefined,
+        undefined
+      );
+
+      // Log (respects logger output settings)
+      logProtocolNegotiation(negotiationResult, logger, 'MCP_INITIALIZE');
+      if (clientVersion && clientVersion !== negotiationResult.version) {
+        logger.warn(`Protocol version negotiated: client requested ${clientVersion}, server will use ${negotiationResult.version}`, {
+          reasoning: negotiationResult.reasoning
+        });
+      }
+
       const response = {
-        protocolVersion: '2024-11-05',
+        protocolVersion: negotiationResult.version,
         capabilities: {
           tools: {},
         },
@@ -217,28 +235,18 @@ export class N8NDocumentationMCPServer {
           version: PROJECT_VERSION,
         },
       };
-      
-      // Debug logging
+
       if (process.env.DEBUG_MCP === 'true') {
-        logger.debug('Initialize handler called', { response });
+        logger.debug('Initialize handler response', { response, clientCapabilities });
       }
-      
+
       return response;
     });
 
-    // Handle tool listing
+    // Handle tool listing (local-only)
     this.server.setRequestHandler(ListToolsRequestSchema, async () => {
-      // Combine documentation tools with management tools if API is configured
       const tools = [...n8nDocumentationToolsFinal];
-      const isConfigured = isN8nApiConfigured();
-      
-      if (isConfigured) {
-        tools.push(...n8nManagementTools);
-        logger.debug(`Tool listing: ${tools.length} tools available (${n8nDocumentationToolsFinal.length} documentation + ${n8nManagementTools.length} management)`);
-      } else {
-        logger.debug(`Tool listing: ${tools.length} tools available (documentation only)`);
-      }
-      
+      logger.debug(`Tool listing: ${tools.length} tools available (local-only)`);
       return { tools };
     });
 
@@ -319,45 +327,8 @@ export class N8NDocumentationMCPServer {
         return this.validateWorkflowConnections(args.workflow);
       case 'validate_workflow_expressions':
         return this.validateWorkflowExpressions(args.workflow);
+      // n8n management/execution tools removed in local-only build
       
-      // n8n Management Tools (if API is configured)
-      case 'n8n_create_workflow':
-        return n8nHandlers.handleCreateWorkflow(args);
-      case 'n8n_get_workflow':
-        return n8nHandlers.handleGetWorkflow(args);
-      case 'n8n_get_workflow_details':
-        return n8nHandlers.handleGetWorkflowDetails(args);
-      case 'n8n_get_workflow_structure':
-        return n8nHandlers.handleGetWorkflowStructure(args);
-      case 'n8n_get_workflow_minimal':
-        return n8nHandlers.handleGetWorkflowMinimal(args);
-      case 'n8n_update_full_workflow':
-        return n8nHandlers.handleUpdateWorkflow(args);
-      case 'n8n_update_partial_workflow':
-        return handleUpdatePartialWorkflow(args);
-      case 'n8n_delete_workflow':
-        return n8nHandlers.handleDeleteWorkflow(args);
-      case 'n8n_list_workflows':
-        return n8nHandlers.handleListWorkflows(args);
-      case 'n8n_validate_workflow':
-        await this.ensureInitialized();
-        if (!this.repository) throw new Error('Repository not initialized');
-        return n8nHandlers.handleValidateWorkflow(args, this.repository);
-      case 'n8n_trigger_webhook_workflow':
-        return n8nHandlers.handleTriggerWebhookWorkflow(args);
-      case 'n8n_get_execution':
-        return n8nHandlers.handleGetExecution(args);
-      case 'n8n_list_executions':
-        return n8nHandlers.handleListExecutions(args);
-      case 'n8n_delete_execution':
-        return n8nHandlers.handleDeleteExecution(args);
-      case 'n8n_health_check':
-        return n8nHandlers.handleHealthCheck();
-      case 'n8n_list_available_tools':
-        return n8nHandlers.handleListAvailableTools();
-      case 'n8n_diagnostic':
-        return n8nHandlers.handleDiagnostic({ params: { arguments: args } });
-        
       default:
         throw new Error(`Unknown tool: ${name}`);
     }

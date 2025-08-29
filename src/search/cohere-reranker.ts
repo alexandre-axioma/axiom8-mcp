@@ -23,7 +23,9 @@ export class CohereReranker {
     maxDocuments: number = 1000,
     maxRetries: number = 3
   ) {
-    this.model = model;
+    // Allow environment override to take precedence when provided
+    const envModel = process.env.RERANK_MODEL;
+    this.model = envModel && envModel.trim().length > 0 ? envModel : model;
     this.maxDocuments = maxDocuments;
     this.maxRetries = maxRetries;
     this.baseDelayMs = 1000;

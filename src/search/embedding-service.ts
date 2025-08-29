@@ -58,6 +58,14 @@ export class EmbeddingService {
       this.model = config.openai.model || 'text-embedding-3-small';
       this.maxRetries = config.openai.maxRetries || 3;
     }
+    // Allow environment override without requiring a config object
+    if (process.env.EMBEDDING_MODEL) {
+      this.model = process.env.EMBEDDING_MODEL;
+    }
+    if (process.env.EMBEDDING_BATCH_SIZE) {
+      const bs = parseInt(process.env.EMBEDDING_BATCH_SIZE, 10);
+      if (!isNaN(bs) && bs > 0) this.batchSize = bs;
+    }
   }
 
   /**
